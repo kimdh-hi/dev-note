@@ -70,6 +70,41 @@ if abs(time.time() - ts) > 300:
     return 'error'                              # 5분 지남 → 폐기
 ```
 
+## 서버 간 HMAC 인증
+
+- 인증을 필요로 하는 두 서버는 사전에 비밀키를 나눠갖고 각 요청에 대해 요청 내용에 대한 서명값을 만들어 함께 전송
+- 수신측은 같은 비밀키로 요청 내용의 HMAC 을 다시 계산해서 서명을 비교하여 출처와 무결성에 대한 검증을 수행
+  - HMAC(비밀키, 메세지) => 인증코드 (HMAC-SHA256, 32byte)
+- 사전에 요청의 어떤 내용을 인증코드 생성의 재료로 쓸지 약속
+  - 일반적으로 http method, host, 경로, 쿼리, 본문 해시 등을 대상으로하며, 재전송 방지를 위해 timestamp를 헤더에 포함하여 대상에 포함
+- 인증코드(서명)에 대한 헤더 이름 표준
+  - Signature, Signature-Input https://www.rfc-editor.org/rfc/rfc9421.txt
+    - 단, Signature, Signature-Input 사용시 값 형식까지 따라야 함. (형식이 복잡함)
+    - 표준이라고 해도 실제 spring 계열에서 HMAC 기반 인증 구현시 표준을 따르는 라이브러리 도움받을게 크게 없음.
+  - 비표준 헤더 X-Signature 검토
+    - 비표준 헤더에 X- 를 붙이는 관례는 폐기되었으나 개인적으로는 명확해서 좋은듯
+    - https://www.rfc-editor.org/rfc/rfc6648.txt
+
+```
+// 예시 요청
+POST /accounts/123/deposit?currency=KRW HTTP/1.1
+Host: api.example.com
+Content-Type: application/json
+X-Timestamp: 1798765432
+X-Signature: <HMAC 값>
+
+{"amount": 5000}
+
+//  HMAC 재료로 사용되는 문자열 예시
+POST
+api.example.com
+/accounts/123/deposit
+currency=KRW
+content-type:application/json
+1798765432
+<본문의 SHA-256 해시>
+```
+
 ## Reference
 
 - claude
