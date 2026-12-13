@@ -1,19 +1,20 @@
 # Redis Streams
 
 ## Redis Streams?
+
 - stream은 append-only 로그처럼 동작하면서, 일반적인 append-only 로그의 한계를 보완하는 연산을 더한 자료구조로 정의
 - stream
-  - stream 은 redis 키 하나이고, 그 안에 엔트리가 시간순으로 쌓임
-  - kafka 와 비교하면 한 개 stream 이 실제 메세지(엔트리)가 저장되는 partition과 유사
-    - 단, kafka 에서는 그룹 내에서 파티션 1개를 한 개 consumer 가 소비하지만, redis stream 은 여러 consumer 가 stream 1개의 엔트리를 나눠가질 수 있음
-  - 한 개 stream 에 append 되는 각 항목을 entry 로 지칭
+    - stream 은 redis 키 하나이고, 그 안에 엔트리가 시간순으로 쌓임
+    - kafka 와 비교하면 한 개 stream 이 실제 메세지(엔트리)가 저장되는 partition과 유사
+        - 단, kafka 에서는 그룹 내에서 파티션 1개를 한 개 consumer 가 소비하지만, redis stream 은 여러 consumer 가 stream 1개의 엔트리를 나눠가질 수 있음
+    - 한 개 stream 에 append 되는 각 항목을 entry 로 지칭
 - entry
-  - stream  에 append되는 각 항목을 entry라 함
-  - `XADD` 연산 통해 stream 에 entry append
-  - entry 는 하나 이상의 `field-value` 쌍으로 구성 (dictionary, redis hash 와 유사한 형태)
-  - 여기에 추가로 entry 마다 고유한 id가 부여
-  - 자동생성(*) 일 때 entryId 는 redis 서버시각 기준 밀리초 + 시퀀스번호로 구성 (https://redis.io/docs/latest/develop/data-types/streams/#entry-ids)
-  - 서로 다른 stream 끼리는 entryId 가 겹칠 수 있으나 동일 stream 내 엔트리 간에는 유일성 보장 (유일성에 더해 항상 증가하는 값임을 보장)
+    - stream 에 append되는 각 항목을 entry라 함
+    - `XADD` 연산 통해 stream 에 entry append
+    - entry 는 하나 이상의 `field-value` 쌍으로 구성 (dictionary, redis hash 와 유사한 형태)
+    - 여기에 추가로 entry 마다 고유한 id가 부여
+    - 자동생성(*) 일 때 entryId 는 redis 서버시각 기준 밀리초 + 시퀀스번호로 구성 (https://redis.io/docs/latest/develop/data-types/streams/#entry-ids)
+    - 서로 다른 stream 끼리는 entryId 가 겹칠 수 있으나 동일 stream 내 엔트리 간에는 유일성 보장 (유일성에 더해 항상 증가하는 값임을 보장)
 
 ```
 XADD stream-key-example * key1 data1 key2 data2 ...
@@ -37,9 +38,9 @@ XADD stream-key-example  key1 data1 key2 data2 ...
 ```
 
 - 한 stream 안에서 항상 이전 entry의 id 보다 커야 함
-  - 크기는 A를 먼저 비교하고 같은 경우 B를 비교
-  - 증가하지 않는 ID 는 XADD 자체를 거부
-  - 이 규칙은 자동 생성 방식(*) 를 사용하지 않는 경우에도 동일하게 적용됨
+    - 크기는 A를 먼저 비교하고 같은 경우 B를 비교
+    - 증가하지 않는 ID 는 XADD 자체를 거부
+    - 이 규칙은 자동 생성 방식(*) 를 사용하지 않는 경우에도 동일하게 적용됨
 
 ```
 > XADD stream-key-example 0-1 key1 data1
@@ -51,18 +52,78 @@ XADD stream-key-example  key1 data1 key2 data2 ...
 ```
 
 - `*` 자동 생성 방식
-  - A: redis 서버 시각 ms
-  - B: 같은 밀리초 내에서 시퀀스 값
+    - A: redis 서버 시각 ms
+    - B: 같은 밀리초 내에서 시퀀스 값
 - `<A>-*`
-  - A: 내가 직접 지정
-  - B: 같은 A안에서 시퀀스 값
+    - A: 내가 직접 지정
+    - B: 같은 A안에서 시퀀스 값
 - `<A>-<B>`
-  - A: 내가 직접 지정	
-  - B: 내가 직접 지정
+    - A: 내가 직접 지정
+    - B: 내가 직접 지정
 - `*-<B>`
-  - 사용 불가
+    - 사용 불가
+
+## 단순 조회 (without consumer group)
+
+- 기본적으로 redis 는 읽은 위치를 저장하지 않으므로 last entry id 를 클라이언트가 직접 관리해야 함
+- consumer group 가 사용되지 않는 경우 기본적으로 같은 stream 의 같은 entry 범위를 읽으면 여러 클라이언트들이 같은 값을 반환받을 수 있음 (xread block 으로  대기중인 클라이언트가 여럿인 경우 조건에 맞는 entry 추가되면 fanout 됨)
+
+### XRANGE/XREVRANGE
+
+- id 범위를 지정해 entry 조회
+
+```
+XRANGE key start end [COUNT count]
+XREVRANGE key end start [COUNT count]
+```
+
+- `-`, `+`
+    - 각각 가장 작은 id, 큰 id 를 의미
+    - 아래처럼 밀리초만 지정하는 경우 시퀀스 번호의 시작은 `-0`, 끝은 `-18446744073709551615`(시퀀스 최대값)으로 지정됨
+- 특정 엔트리 하나만 조회 필요한 경우 XRANGE 에 같은 ID 를 두 개 넣고 `-0` 붙여주는 방식도 가능
+- 전체중 n개 또한 가능
+- redis 6.2+ 부터 `(` 통한 페이지네이션 제공
+    - `(<마지막 id> + COUNT 10`  마지막 id 이후부터 10개
+- COUNT 생략 시 범위 내 엔트리 전부 반환
+
+```
+XRANGE stream-key-example 1526984818136   1526984818136 // 밀리초 안의 엔트리 전부 (-0 ~ -최댓값)
+
+XRANGE stream-key-example 1526984818136-0 1526984818136-0 // 단건 (ID가 1526984818136-0인 엔트리 1개)
+
+XRANGE stream-key-example - + COUNT 10 // 해당 엔트리 전체중 앞에서 10개
+
+XREVRANGE stream-key-example + - COUNT 10 // 해당 엔트리 전체중 뒤에서 10개
+
+XRANGE stream-key-example (<마지막 ID> + COUNT 10 // 다음 페이지 (빈 결과면 끝)
+
+```
+
+### XREAD
+
+- 해당 ID 이후를 읽고 BLOCK이 있는 경우 대기
+    - 해당 id 보다 큰 entry를 조회 대상으로 하여 엔트리 반환
+- XRANGE/XREVRANGE 와 다른 점
+    - 여러 stream 을 한 번에 읽을 수 있음
+- 주의, COUNT 없는 경우 개수제한 없이 stream 내 entry 전부 조회 (XREAD STREAMS orders 0)
+- COUNT, BLOCK optional
+    - 단, COUNT는 명시하는 것을 권장
+- `$` : 호출 시점의 마지막 entry의 id
+    - 즉, block 0 과 함께 사용하는 경우 해당 stream 에 마지막 entryId 보다 큰게 들어올 때까지 대기
+    - 주의, 호출순간의 마지막 id 보다 큰 것이므로 시작점을 정할 때 한 번 사용하고 이후부터는 사용에 주의 필요
+
+```
+XREAD [COUNT count] [BLOCK milliseconds] STREAMS key [key ...] id [id ...]
+
+XREAD STREAMS orders 0 // 처음부터 전부 읽기
+XREAD COUNT 2 STREAMS orders 0 // 처음부터 COUNT 만큼 읽기
+XREAD BLOCK 0 STREAMS orders 0 // 해당 stream entry 가 하나도 없는 경우 들어올 때까지 대기
+XREAD BLOCK 0 STREAMS orders $ // 마지막 엔트리 id 보다 큰 id 의 엔트리가 들어올 때까지 대기
+
+```
 
 ## Reference
+
 - claude
 - https://redis.io/docs/latest/develop/data-types/streams/
 - https://techblog.lycorp.co.jp/ko/building-a-messaging-queuing-system-with-redis-streams
