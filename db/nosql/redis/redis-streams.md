@@ -122,6 +122,46 @@ XREAD BLOCK 0 STREAMS orders $ // 마지막 엔트리 id 보다 큰 id 의 엔�
 
 ```
 
+## Consumer Group
+
+- redis stream 의 consumer group은 하나의 stream 에 쌓인 메세지(=entry) 들을 여러 워커가 겹치지 않게 나눠서 처리하게 해주는 기능
+    - 각 워커가 어떤 메세지를 받았고 처리를 끝냈는지 redis 서버가 기록
+- 그룹 안에서 각 메세지는 consumer 한 명에게만 전달
+- consumer 는 이름으로 식별되며 이름은 클라이언트가 정함 (이름 대소문자 구분)
+- `last-delivered-id`
+    - 그룹마다 마지막 전달한 id 를 저장
+    - consumer 측에서 메세지 요청시 전달되지 않은 항목만 반환
+- 명시적 ACK
+    - consumer 측에서 처리가 끝난 메세지는 XACK 를 돌려줘야 하며, 그 뒤에 redis 가 PEL 목록으로부터 제거
+    - ACK 된 메세지는 stream 에서 지워지지 않음
+- PEL(Pending Entries List)
+    - consumer 로 전달은 되었지만 아직 ACK되지 않은 항목 목록
+    - 각 consumer 는 자신의 pending 메세지만 조회 가능
+
+### 그룹 생성
+
+```yaml
+XGROUP CREATE key group <id | $> [MKSTREAM] [ENTRIESREAD entries-read]
+- key: stream key
+- group: group 이름 (그룹 이름은 stram 내에서 교유해야 함. 중복되는 경우 BUSYGROUP 에러)
+- <id | $>: 시작 위치
+- MKSTREAM: key에 해당하는 stram 없는 경우 생성 여부
+- ENTRIESREAD entries-read: lag 계산용 옵션
+```
+
+### 읽기
+
+```json
+XREADGROUP GROUP 그룹이름 consumer이름 STREAMS 스트림키 >
+- '>': 그룹 내 어떤 다른 어떤 consumer(나 포함) 에게 전달된 적 없는 메세지를 read
+  - '>' 가 없는 경우 id자리를 비우면 에러
+  - '>' 가 없는 경우 다른 ID를 넣으면 새 엔트리가 아닌 나의 pending(PEL) 중 해당 id 보다 큰 것을 read
+
+XREADGROUP GROUP group consumer [COUNT count] [MAXCOUNT maxcount]
+  [MAXSIZE maxsize] [BLOCK milliseconds] [CLAIM min-idle-time]
+  [NOACK] STREAMS key [key ...] id [id ...]
+```
+
 ## Reference
 
 - claude
