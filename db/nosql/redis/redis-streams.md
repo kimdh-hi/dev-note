@@ -162,6 +162,50 @@ XREADGROUP GROUP group consumer [COUNT count] [MAXCOUNT maxcount]
   [NOACK] STREAMS key [key ...] id [id ...]
 ```
 
+### XACK, NOACK, CLAIM
+
+- XACK
+    - `XACK key group id [id ...]`
+        - consumer 이름 지정 없음 (즉, 주인이 아닌 consumer 가 ACK 해도 처리됨)
+    - `XREADGROUP … >` 로 엔트리를 받으면 서버는 그것을 PEL에 consumer A가 들고 있음으로 기록하고 이 상태를 PENDING 이라 함.
+    - XACK 는 consumer 측에서 수신한 엔트리에 대한 처리를 끝내고 PEL로부터 제거 위해 redis 로 응답하는 것
+    - PEL은 그룹마다 한개씩 존재하며 PEL 내에서 각 컨슈머 별로 관리됨
+    - XACK 는 PEL로부터 제거하는 것이지 엔트리 자체를 스트림에서 제거하는 것은 아님.
+    - XACK 자체에 TTL 개념 없음
+        - 필요한 경우 `XREADGROUP` 시 `CLAIM` 옵션 사용해서 XACK되지 않은 엔트리 재처리
+    - at-least-once
+- NOACK
+    - `XREADGROUP`의 옵션
+    - `XREADGROUP GROUP group-A consumer-A COUNT 10 BLOCK 2000 NOACK STREAMS orders >`
+    - NOACK 로 읽은 메세지는 PEL에 추가되지 않음
+    - 읽는 순간 ACK한 것과 같으므로 메세지를 잃어도 괜찮은 경우 사용
+        - `last-delivered-id` 는 똑같이 앞으로 이동
+    - 처리 중 컨슈머가 죽으면 해당 엔트리는 스트림에는 남아있지만 다시 전달되지 않음
+        - PEL에 기록되지 않으므로 재처리 등 불가
+        - 중복은 생기지 않지만 유실은 발생 가능
+    - at-most-once (최대 한 번)
+- XCLAIM
+    - 다른 consumer 의 pending 엔트리의 주인을 바꾸는 명령
+    - consumerA가 특정 엔트리를 처리중 XACK를 보내지 못한 경우 해당 엔트리를 pending 상태로 방치됨
+    - `XPENDING` 통해 오래 방치된 메세지를 확인하고 `XCLAIM` 통해 다른 컨슈머가 해당 엔트리의 소유권을 가져와서 처리
+        - `XREADGROUP` 의 claim 옵션 추가 전 `XPENDING` 통해 pending 목록 확인 후 `XCLAIM` 통해 가져오는 방식으로 PEL에 방치된 엔트리 처리했음
+- `XREADGROUP`CLAIM
+    - `XREADGROUP` 의 옵션
+    - redis 8.4 추가
+    - `XREADGROUP GROUP 그룹 consumer [COUNT n] [BLOCK ms] CLAIM min-idle-time STREAMS 키 >`
+    - CLAIM min-idle-time(ms) 이상 ACK되지 않은 pending이 있는 경우 반환해달라는 옵션
+        - 실제 PEL 상 해당 엔트리의 주인이 변경됨 `XPENDING` 로 확인 가능
+    - CLAIM을 COUNT와 같이 사용하는 경우
+        - 해당 스트림 내 min-idle-time ms 이상 방치된 pending 엔트리 찾아 호출한 consumer 에게 최대 COUNT 개 까지 응답
+        - COUNT가 다 차지 않은 경우 추가로 새 엔트리로 응답 구성
+    - min-idle-time 을 실제 처리 시간보다 짧게 지정한 경우 컨슈머 측에서 중복처리가 생길 수 있음
+- XAUTOCLAIM
+    - redis 6.2+
+    - 방치된 pending 을 redis 서버가 찾아 요청한 컨슈머의 것으로 가져오는 명령
+    - `XAUTOCLAIM 스트림키 그룹이름 컨슈머이름 최소유휴시간 시작위치 [COUNT n]`
+        - `XAUTOCLAIM orders service-A a-2 60000 0-0 COUNT 10`
+        - orders 스트림의 service-A그룹에서 60초 넘게 ACK되지 않은 pending 을 찾아 10개 반환
+
 ## Reference
 
 - claude
