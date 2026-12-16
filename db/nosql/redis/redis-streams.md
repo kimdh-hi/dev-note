@@ -153,7 +153,7 @@ XGROUP CREATE key group <id | $> [MKSTREAM] [ENTRIESREAD entries-read]
 
 ```json
 XREADGROUP GROUP 그룹이름 consumer이름 STREAMS 스트림키 >
-- '>': 그룹 내 어떤 다른 어떤 consumer(나 포함) 에게 전달된 적 없는 메세지를 read
+- '>': 그룹 내 어떤 consumer(나 포함) 에게 전달된 적 없는 메세지를 read
   - '>' 가 없는 경우 id자리를 비우면 에러
   - '>' 가 없는 경우 다른 ID를 넣으면 새 엔트리가 아닌 나의 pending(PEL) 중 해당 id 보다 큰 것을 read
 
@@ -205,6 +205,61 @@ XREADGROUP GROUP group consumer [COUNT count] [MAXCOUNT maxcount]
     - `XAUTOCLAIM 스트림키 그룹이름 컨슈머이름 최소유휴시간 시작위치 [COUNT n]`
         - `XAUTOCLAIM orders service-A a-2 60000 0-0 COUNT 10`
         - orders 스트림의 service-A그룹에서 60초 넘게 ACK되지 않은 pending 을 찾아 10개 반환
+
+## Redis Streams 설정
+
+- redis streams 는 redis 가 제공하는 자료구조 중 하나이므로 전용 설정이 있진 않음
+    - 단, 운영 도입시 아래 사항 검토 필요
+
+### 권장구성
+
+```json
+appendonly yes # AOF on
+appendfsync everysec
+save 3600 1 300 100 60 10000 # 3600초 동안 1회 이상, 300초 동안 100회 이상, 60초 동안 10000번 이상 변경시 dump.rdb 스냅샷 생성
+maxmemory <서버 메모리보다 여유 있게>
+maxmemory-policy noeviction
+```
+
+### `maxmemory`, `maxmemory-policy`
+
+- stream, group, PEL 등 전부 메모리 상에 위치
+- `maxmemory`
+    - default: 0 (제한없음)
+- `maxmemory-policy`
+    - 메모리가 한도에 도달했을 때 동작에 대한 설정
+    - noeviction or volatile-lru 사용 권장
+        - stream key 는 ttl 이 없으므로 삭제 대상 안됨 (volatile-lru 는 ttl 없는 key에 대해 noeviction 처럼 동작)
+        - 단, 서버 메모리 반드시 확인 할 것
+    - allkeys-* 계열 설정 주의
+        - stream key 가 통째로 지워질 수 있음
+
+### AOF, RDB
+
+- redis streams 를 메세지를 잃으면 안 되는 큐로 사용하고자 한다면 AOF + RDB 권장
+    - AOF(everysec or always) + rdb 사용
+- 엔트리 손실을 허용해도 되는 경우 RDB정도만 사용
+- 실시간 대시보드 , 로깅 정도의 목적이라면 영속성 없이 사용
+- AOF (Append Only File)
+    - 쓰기 명령을 fsync 통해 파일에 이어 붙임 재시작시 쓰기 명령 로그들을 다시 재생해 데이터를 복원
+- redis7.0+ 기준 appendonlydir/ 이하 경로 .aof, .rdb 확인 가능
+
+```json
+appendonly yes
+appendfsync everysec # always / everysec / no
+
+# always: 매 명령마다 append
+# everysec: 1초마다 (default)
+# no: OS에 맡김 (리눅스의 경우 일반적으로 30s)
+```
+
+- RDB (Redis Database)
+    - 정해진 조건이 되면 그 시점의 데이터 전체를 dump.rdb에 저장 (스냅샷)
+        - `save 60 1000` 60초 안에 1000번 이상 변경 시 dump.rdb 를 새로 교체
+        - fork 해서 자식 프로세스와 부모 프로세스를 나누고 자식 프로세스가 데이터 전체를 임시 RDB에 write
+        - 자식이 새 RDB 를 다쓰면 기존 dump.rdb 를 교체
+    - 장점: 파일이 하나뿐이므로 백업에 용이하고 재시작이 빠름
+    - 단점: 스냅샷 간격이 5분이라면 비정상 종료시 최근 5분간의 데이터 소실
 
 ## Reference
 
