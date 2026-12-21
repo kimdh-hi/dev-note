@@ -57,5 +57,12 @@ credential ID 를 refresh token 에 묶는 이유
 - 기기 이전 이후 이전 기기에서 정상적으로 로그아웃 한 경우 새 기기에서는 비로그인 상태가 유지되어야 함.
 ```
 
+## 구현시 서버측 참고사항
+
+- passkey 등록옵션과 restore key 등록 옵션 구조 동일 (재사용 가능)
+  - The creation options JSON follows the same structure as passkey registration:
+  - userVerification(discouraged), userVerificationRequired, userPresenceRequired 등의 값만 달라질 수 있음
+
+
 ## Reference
 - https://developer.android.com/identity/sign-in/restore-credentials-implementation?hl=ko
