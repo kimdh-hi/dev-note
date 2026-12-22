@@ -40,6 +40,10 @@
   - `ROOT.war` 는 특수하게 경로없음으로 서비스 (http://{서버}:8080/) 
   - https://tomcat.apache.org/tomcat-10.1-doc/config/context.html
 - 톰캣이 이미 구동중인 경우 `autoDeploy=true` 가 default 이므로 새 war 를 감지해서 자동 배포됨
+- webapps 경로는 `server.xml` 의 appBase 에 절대경로로 지정 가능
+  - default: `{catalina.base}/webapps`
+- tomcat 이 배포된 war 실행시 war 동일 경로에 war 파일명으로된 폴더 이하로 war 압축 해제
+  - `unpackWARs="true"` (default)
 
 ### Context XML 파일 통한 배포
 - war 는 webapps 밖 폴더에 두고, 해당 war를 어떤 경로로 띄울지에 대한 xml 파일을 톰캣 설정 폴더에 위치
